@@ -1,0 +1,182 @@
+// library-api/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // URL is managed in prisma.config.ts for Prisma 7 compatibility
+}
+
+// --- 1. CORE ADMINISTRATION ---
+model Branch {
+  id          String   @id @default(uuid())
+  name        String
+  location    String
+  contactInfo String?
+  createdAt   DateTime @default(now())
+
+  users       User[]
+  books       BookCopy[]
+  settings    SystemSetting?
+}
+
+model SystemSetting {
+  id             String  @id @default(uuid())
+  branchId       String  @unique
+  finePerDay     Float   @default(1.0)
+  maxBorrowLimit Int     @default(5)
+  loanDuration   Int     @default(14)
+
+  branch         Branch  @relation(fields: [branchId], references: [id])
+}
+
+// --- 2. AUTH & MEMBERS ---
+model User {
+  id             String   @id @default(uuid())
+  branchId       String
+  email          String   @unique
+  passwordHash   String
+  name           String
+  role           Role     @default(MEMBER)
+  membershipExp  DateTime?
+  status         UserStatus @default(ACTIVE)
+  
+  branch         Branch   @relation(fields: [branchId], references: [id])
+  borrowHistory  BorrowRecord[]
+  reservations   Reservation[]
+  fines          Fine[]
+}
+
+enum Role {
+  MEMBER
+  STUDENT
+  LIBRARIAN
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  EXPIRED
+}
+
+// --- 3. CATALOG & INVENTORY ---
+model BookInfo {
+  id          String   @id @default(uuid())
+  isbn        String   @unique @db.VarChar(13)
+  title       String
+  description String?
+  categoryId  String
+  authorId    String
+  publisherId String
+  coverColor  String
+
+  category    Category  @relation(fields: [categoryId], references: [id])
+  author      Author    @relation(fields: [authorId], references: [id])
+  publisher   Publisher @relation(fields: [publisherId], references: [id])
+  copies      BookCopy[]
+  
+  @@index([title])
+}
+
+model BookCopy {
+  id            String   @id @default(uuid())
+  bookInfoId    String
+  branchId      String
+  barcode       String   @unique
+  rfidTag       String?  @unique
+  shelfLocation String?
+  status        CopyStatus @default(AVAILABLE)
+
+  bookInfo      BookInfo @relation(fields: [bookInfoId], references: [id])
+  branch        Branch   @relation(fields: [branchId], references: [id])
+  borrowRecords BorrowRecord[]
+}
+
+enum CopyStatus {
+  AVAILABLE
+  ISSUED
+  MAINTENANCE
+  LOST
+  DAMAGED
+}
+
+model Author {
+  id    String @id @default(uuid())
+  name  String
+  books BookInfo[]
+}
+
+model Publisher {
+  id    String @id @default(uuid())
+  name  String
+  books BookInfo[]
+}
+
+model Category {
+  id    String @id @default(uuid())
+  name  String @unique
+  books BookInfo[]
+}
+
+// --- 4. CIRCULATION & FINES ---
+model BorrowRecord {
+  id         String    @id @default(uuid())
+  userId     String
+  bookCopyId String
+  borrowDate DateTime  @default(now())
+  dueDate    DateTime
+  returnDate DateTime?
+  renewCount Int       @default(0)
+  status     RecordStatus @default(ACTIVE)
+
+  user       User      @relation(fields: [userId], references: [id])
+  bookCopy   BookCopy  @relation(fields: [bookCopyId], references: [id])
+  fine       Fine?
+
+  @@index([dueDate])
+}
+
+model Reservation {
+  id         String    @id @default(uuid())
+  userId     String
+  bookInfoId String
+  requestDate DateTime @default(now())
+  status     ReqStatus @default(WAITING)
+
+  user       User      @relation(fields: [userId], references: [id])
+}
+
+model Fine {
+  id             String    @id @default(uuid())
+  borrowRecordId String    @unique
+  userId         String
+  amount         Float
+  reason         String
+  status         FineStatus @default(UNPAID)
+
+  borrowRecord   BorrowRecord @relation(fields: [borrowRecordId], references: [id])
+  user           User         @relation(fields: [userId], references: [id])
+}
+
+enum RecordStatus {
+  ACTIVE
+  RETURNED
+  OVERDUE
+  LOST
+}
+
+enum ReqStatus {
+  WAITING
+  NOTIFIED
+  FULFILLED
+  CANCELLED
+}
+
+enum FineStatus {
+  UNPAID
+  PAID
+  WAIVED
+}
